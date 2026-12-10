@@ -57,7 +57,7 @@ export default function DefaulterDashboard({ user, onSuccessToast }: DefaulterDa
       const res = await fetch(`/api/mpr/defaulters?month=${month}`);
       const data = await res.json();
       if (data.success) {
-        setDefaulters(data.defaulters);
+        setDefaulters(Array.isArray(data.defaulters) ? data.defaulters : []);
         if (typeof data.totalHospitalsCount === "number") {
           setTotalHospitalsCount(data.totalHospitalsCount);
         }
@@ -78,7 +78,7 @@ export default function DefaulterDashboard({ user, onSuccessToast }: DefaulterDa
         body: JSON.stringify({
           hospitalId: def.hospitalId,
           month,
-          missingCount: def.missingDates.length,
+          missingCount: (def.missingDates || []).length,
           adminEmail: user.email
         })
       });
@@ -223,16 +223,16 @@ export default function DefaulterDashboard({ user, onSuccessToast }: DefaulterDa
                 <div className="lg:col-span-3 space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                     <span>Log Compliance</span>
-                    <span className="text-rose-600">{def.compliancePercentage}%</span>
+                    <span className="text-rose-600">{def.compliancePercentage ?? 0}%</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div 
                       className="bg-gradient-to-r from-rose-500 to-amber-500 h-2 rounded-full transition-all duration-500"
-                      style={{ width: `${def.compliancePercentage}%` }}
+                      style={{ width: `${def.compliancePercentage ?? 0}%` }}
                     ></div>
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    Logged: <strong>{def.submittedCount}</strong> / {def.expectedCount} days this month
+                    Logged: <strong>{def.submittedCount ?? 0}</strong> / {def.expectedCount ?? 0} days this month
                   </div>
                 </div>
 
@@ -240,7 +240,7 @@ export default function DefaulterDashboard({ user, onSuccessToast }: DefaulterDa
                 <div className="lg:col-span-3 space-y-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Missing dates backlog</span>
                   <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
-                    {def.missingDates.map((d: string) => (
+                    {(def.missingDates || []).map((d: string) => (
                       <span key={d} className="bg-rose-50 text-rose-700 font-mono text-[9px] px-1.5 py-0.5 rounded border border-rose-100 font-semibold">
                         {d.substring(8)}
                       </span>

@@ -45,7 +45,8 @@ import {
   Check,
   X,
   ExternalLink,
-  Link2
+  Link2,
+  Loader2
 } from "lucide-react";
 import { UserRole, UserProfile, Hospital } from "./types";
 import CalendarEntry from "./components/CalendarEntry";
@@ -106,6 +107,27 @@ const INITIAL_MOCK_DB = {
   hospitalDropdownOptions: [] as any[],
   users: [
     {
+      id: "user-manu",
+      name: "Dr MP Singh",
+      email: "manu.spng@gmail.com",
+      role: UserRole.SUPER_ADMIN,
+      phone: "+919455959592",
+      contact: "+919455959592",
+      designation: "Super Admin",
+      password: "admin123",
+      isWhitelisted: true
+    },
+    {
+      id: "user-dauo",
+      name: "District Ayurvedic & Unani Officer",
+      email: "dauo.usnagar@uttarakhandayurved.co.in",
+      role: UserRole.DAUO,
+      phone: "+919455959592",
+      designation: "District Admin (DAUO)",
+      password: "admin123",
+      isWhitelisted: true
+    },
+    {
       id: "user-jhankat",
       name: "Dr Manvinder Pal Singh",
       email: "usn.jhankat@uttarakhandayurved.co.in",
@@ -113,6 +135,7 @@ const INITIAL_MOCK_DB = {
       hospitalId: "hosp-d1dgsvb7d",
       phone: "+919455959592",
       designation: "Medical Officer In-Charge",
+      password: "221280",
       isWhitelisted: true
     }
   ] as any[],
@@ -233,7 +256,7 @@ const INITIAL_MOCK_DB = {
 
 let memoryDBFallback: any = null;
 
-const MOCK_DB_VERSION = "v10-clean-facility-name-type-compilation";
+const MOCK_DB_VERSION = "v11-admin-dauo-and-defaulters-fix";
 
 const getLocalMockDB = () => {
   // 1. If we have an in-memory state from this session, always use it
@@ -629,7 +652,7 @@ const customFetch = async function (input: any, init?: any) {
         responseData = db.masterTests;
       }
       else if (pathname === "/api/templates") {
-        responseData = db.customTemplates || [];
+        responseData = { success: true, templates: db.customTemplates || [] };
       }
       else if (pathname === "/api/admin/users") {
         responseData = db.users;
@@ -1321,7 +1344,8 @@ const customFetch = async function (input: any, init?: any) {
         };
       }
       else if (pathname === "/api/mpr/defaulters") {
-        const month = parsedUrl.searchParams.get("month");
+        const month = parsedUrl.searchParams.get("month") || new Date().toISOString().slice(0, 7);
+        const userEmail = parsedUrl.searchParams.get("userEmail");
         const uniqueHospMap = new Map();
         (db.hospitals || []).forEach((h: any) => {
           if (!h) return;
@@ -1329,20 +1353,54 @@ const customFetch = async function (input: any, init?: any) {
           if (key && !uniqueHospMap.has(key)) uniqueHospMap.set(key, h);
         });
         const activeHospitals = Array.from(uniqueHospMap.values());
-        
+
+        const now = new Date();
+        const currentYearMonth = now.toISOString().slice(0, 7);
+        const [year, m] = month.split("-").map(Number);
+        const daysInMonth = year && m ? new Date(year, m, 0).getDate() : 30;
+        const maxDayToCheck = month === currentYearMonth ? now.getDate() : daysInMonth;
+
+        const expectedDates: string[] = [];
+        for (let d = 1; d <= maxDayToCheck; d++) {
+          const dStr = d < 10 ? `0${d}` : `${d}`;
+          expectedDates.push(`${month}-${dStr}`);
+        }
+
+        const monthlyReports = (db.dailyReports || []).filter((r: any) => r && (r.recordDate || "").startsWith(month));
+
         const defaultersList = activeHospitals.map((h: any) => {
-          const count = (db.dailyReports || []).filter((r: any) => r && r.hospitalId === h.id && (r.recordDate || "").startsWith(month || "")).length;
+          const submittedDates = monthlyReports
+            .filter((r: any) => r.hospitalId === h.id)
+            .map((r: any) => r.recordDate);
+          const missingDates = expectedDates.filter(d => !submittedDates.includes(d));
+          const expectedCount = expectedDates.length || 1;
+          const compliancePercentage = Math.round((submittedDates.length / expectedCount) * 100);
+
           return {
             hospitalId: h.id,
             hospitalName: h.name,
-            contactPhone: h.contactPhone,
-            submissionsCount: count,
-            isDefaulter: count === 0
+            hospitalCode: h.code || "",
+            contactEmail: h.contactEmail || "",
+            contactPhone: h.contactPhone || "",
+            submittedCount: submittedDates.length,
+            expectedCount: expectedDates.length,
+            compliancePercentage,
+            missingDates
           };
-        });
+        }).filter((h: any) => h.compliancePercentage < 100);
+
+        let filteredDefaulters = defaultersList;
+        if (userEmail) {
+          const u = (db.users || []).find((usr: any) => usr.email?.toLowerCase().trim() === userEmail.toLowerCase().trim());
+          if (u && u.role === UserRole.HOSPITAL_USER) {
+            filteredDefaulters = defaultersList.filter((h: any) => h.hospitalId === u.hospitalId);
+          }
+        }
+
         responseData = {
           success: true,
-          defaulters: defaultersList.filter((d: any) => d.isDefaulter),
+          month,
+          defaulters: filteredDefaulters,
           totalHospitalsCount: activeHospitals.length
         };
       }
@@ -1807,7 +1865,9 @@ export default function App() {
   const [emailInput, setEmailInput] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isAdminMode, setIsAdminMode] = useState(false);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
   const [showGoogleTooltip, setShowGoogleTooltip] = useState(false);
   const tooltipTimeoutRef = useRef<any>(null);
   const [isGoogleFallbackOpen, setIsGoogleFallbackOpen] = useState(false);
@@ -2207,6 +2267,9 @@ export default function App() {
     setEmailInput("manu.spng@gmail.com");
     setLoginPassword("");
     setLoginError("");
+    setTimeout(() => {
+      passwordInputRef.current?.focus();
+    }, 0);
     showToast({
       title: "🛡️ Admin Login Helper",
       content: "Super Admin email 'manu.spng@gmail.com' prefilled. Please enter your password to authenticate."
@@ -2321,6 +2384,7 @@ export default function App() {
       ? trimmedInput
       : `${trimmedInput}@uttarakhandayurved.co.in`;
 
+    setIsLoggingIn(true);
     try {
       let firebaseUserCred = null;
       let firebaseAuthError = null;
@@ -2398,6 +2462,8 @@ export default function App() {
     } catch (err: any) {
       console.error(err);
       setLoginError(err.message || "Authentication failed. Please verify your credentials.");
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
@@ -2559,6 +2625,7 @@ export default function App() {
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Password</label>
                     <input
+                      ref={passwordInputRef}
                       type="password"
                       required
                       placeholder="••••••••"
@@ -2579,42 +2646,58 @@ export default function App() {
                   {isAdminMode ? (
                     <>
                       <button
+                        key="return-to-login-btn"
                         type="button"
+                        disabled={isLoggingIn}
                         onClick={() => {
                           setIsAdminMode(false);
                           setEmailInput("");
                           setLoginPassword("");
                           setLoginError("");
                         }}
-                        className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold py-2.5 rounded-xl transition-all border border-slate-200 flex items-center justify-center gap-1.5"
-                        id="login-btn"
+                        className="flex-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-extrabold py-2.5 rounded-xl transition-all border border-slate-200 flex items-center justify-center gap-1.5"
+                        id="return-to-login-btn"
                       >
                         Return to login
                       </button>
                       <button
+                        key="verify-admin-submit-btn"
                         type="submit"
-                        className="flex-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
-                        id="admin-login-shortcut-btn"
+                        disabled={isLoggingIn}
+                        className="flex-1 bg-amber-600 hover:bg-amber-700 disabled:opacity-70 text-white text-xs font-extrabold py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
+                        id="verify-admin-submit-btn"
                         style={{ fontSize: "10px" }}
                       >
-                        <ShieldCheck className="w-3.5 h-3.5 text-amber-200" />
-                        Verify Admin & Log In
+                        {isLoggingIn ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-200" />
+                        ) : (
+                          <ShieldCheck className="w-3.5 h-3.5 text-amber-200" />
+                        )}
+                        {isLoggingIn ? "Verifying..." : "Verify Admin & Log In"}
                       </button>
                     </>
                   ) : (
                     <>
                       <button
+                        key="normal-login-submit-btn"
                         type="submit"
-                        className="flex-1 bg-emerald-800 hover:bg-emerald-950 text-white text-xs font-extrabold py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
+                        disabled={isLoggingIn}
+                        className="flex-1 bg-emerald-800 hover:bg-emerald-950 disabled:opacity-70 text-white text-xs font-extrabold py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
                         id="login-btn"
                       >
-                        <KeyRound className="w-3.5 h-3.5 text-emerald-300" />
-                        Login
+                        {isLoggingIn ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-300" />
+                        ) : (
+                          <KeyRound className="w-3.5 h-3.5 text-emerald-300" />
+                        )}
+                        {isLoggingIn ? "Logging in..." : "Login"}
                       </button>
                       <button
+                        key="admin-shortcut-btn"
                         type="button"
+                        disabled={isLoggingIn}
                         onClick={handleAdminShortcut}
-                        className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-normal py-2.5 rounded-xl transition-all border border-slate-200 flex items-center justify-center gap-1.5 text-center"
+                        className="flex-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-[10px] font-normal py-2.5 rounded-xl transition-all border border-slate-200 flex items-center justify-center gap-1.5 text-center"
                         id="admin-login-shortcut-btn"
                         style={{ fontSize: "10px" }}
                       >

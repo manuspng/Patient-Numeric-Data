@@ -1113,7 +1113,7 @@ export default function AdminMasterTables({ user, onSuccessToast, onProfileUpdat
     try {
       const res = await fetch("/api/admin/registration-requests");
       const d = await res.json();
-      setRequests(d);
+      setRequests(Array.isArray(d) ? d : []);
     } catch (e) { console.error(e); }
   };
 
@@ -1171,7 +1171,7 @@ export default function AdminMasterTables({ user, onSuccessToast, onProfileUpdat
     try {
       const res = await fetch("/api/admin/users");
       const d = await res.json();
-      setUsersList(d);
+      setUsersList(Array.isArray(d) ? d : []);
     } catch (e) { console.error(e); }
   };
 
@@ -1179,7 +1179,7 @@ export default function AdminMasterTables({ user, onSuccessToast, onProfileUpdat
     try {
       const res = await fetch("/api/hospitals");
       const d = await res.json();
-      setHospitals(deduplicateHospitals(d));
+      setHospitals(deduplicateHospitals(Array.isArray(d) ? d : []));
     } catch (e) { console.error(e); }
   };
 
@@ -1187,7 +1187,7 @@ export default function AdminMasterTables({ user, onSuccessToast, onProfileUpdat
     try {
       const res = await fetch("/api/admin/audit-logs");
       const d = await res.json();
-      setAuditLogs(d);
+      setAuditLogs(Array.isArray(d) ? d : []);
     } catch (e) { console.error(e); }
   };
 
